@@ -1,0 +1,441 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ==================== USUARIOS ====================
+
+model User {
+  id                  String   @id @default(cuid())
+  email               String   @unique
+  password            String
+  name                String
+  phone               String?
+  points              Int      @default(0)
+  dietaryRestrictions String?  // JSON array as string
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  // Relaciones
+  orders        Order[]
+  reservations  Reservation[]
+  favoriteItems UserFavorite[]
+  carts         Cart[]
+}
+
+model UserFavorite {
+  id        String   @id @default(cuid())
+  userId    String
+  productId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+}
+
+// ==================== STAFF / ADMIN ====================
+
+model Staff {
+  id        String    @id @default(cuid())
+  username  String    @unique
+  password  String
+  role      StaffRole @default(EMPLOYEE)
+  location  String?
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  // Relaciones
+  posOrders POSOrder[]
+  kdsOrders KDSOrder[]
+}
+
+enum StaffRole {
+  ADMIN
+  MANAGER
+  EMPLOYEE
+}
+
+// ==================== LOCALES ====================
+
+model Location {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  address     String?
+  phone       String?
+  image       String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relaciones
+  tables       Table[]
+  reservations Reservation[]
+  posOrders    POSOrder[]
+  kdsOrders    KDSOrder[]
+  transactions Transaction[]
+}
+
+model Table {
+  id         String      @id @default(cuid())
+  number     String
+  capacity   Int
+  status     TableStatus @default(AVAILABLE)
+  locationId String
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  location      Location       @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  reservations  Reservation[]
+  posOrders     POSOrder[]
+  tableSessions TableSession[]
+
+  @@unique([locationId, number])
+}
+
+// ==================== CUENTA DE MESA (CONSUMO EN LOCAL) ====================
+
+model TableSession {
+  id           String             @id @default(cuid())
+  sessionCode  String             @unique // Código para que el cliente acceda a su cuenta
+  tableId      String
+  locationId   String
+  customerName String?
+  guests       Int                @default(1)
+  status       TableSessionStatus @default(OPEN)
+  subtotal     Decimal            @default(0)
+  tax          Decimal            @default(0)
+  tip          Decimal            @default(0)
+  total        Decimal            @default(0)
+  notes        String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  closedAt     DateTime?
+
+  table  Table              @relation(fields: [tableId], references: [id])
+  orders TableSessionOrder[]
+
+  @@index([sessionCode])
+  @@index([tableId, status])
+}
+
+model TableSessionOrder {
+  id             String                  @id @default(cuid())
+  tableSessionId String
+  orderNumber    Int
+  status         TableSessionOrderStatus @default(PENDING)
+  notes          String?
+  createdAt      DateTime                @default(now())
+
+  tableSession TableSession          @relation(fields: [tableSessionId], references: [id], onDelete: Cascade)
+  items        TableSessionOrderItem[]
+}
+
+model TableSessionOrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String
+  name      String
+  quantity  Int
+  price     Decimal
+  notes     String?
+
+  order   TableSessionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product           @relation(fields: [productId], references: [id])
+}
+
+enum TableSessionStatus {
+  OPEN
+  PENDING_PAYMENT
+  PAID
+  CANCELLED
+}
+
+enum TableSessionOrderStatus {
+  PENDING
+  PREPARING
+  READY
+  DELIVERED
+}
+
+enum TableStatus {
+  AVAILABLE
+  OCCUPIED
+  RESERVED
+  MAINTENANCE
+}
+
+// ==================== PRODUCTOS / MENU ====================
+
+model Category {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  slug      String   @unique
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  products Product[]
+}
+
+model Product {
+  id          String      @id @default(cuid())
+  name        String
+  description String?
+  price       Decimal
+  image       String?
+  categoryId  String
+  type        ProductType @default(FOOD)
+  isAvailable Boolean     @default(true)
+  isFeatured  Boolean     @default(false)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  category              Category               @relation(fields: [categoryId], references: [id])
+  orderItems            OrderItem[]
+  posOrderItems         POSOrderItem[]
+  kdsOrderItems         KDSOrderItem[]
+  cartItems             CartItem[]
+  favorites             UserFavorite[]
+  tableSessionOrderItems TableSessionOrderItem[]
+}
+
+enum ProductType {
+  FOOD
+  DRINK
+  COCKTAIL
+  DESSERT
+}
+
+// ==================== PEDIDOS ONLINE ====================
+
+model Order {
+  id           String      @id @default(cuid())
+  orderNumber  Int         @unique
+  userId       String?
+  subtotal     Decimal
+  tax          Decimal
+  tip          Decimal     @default(0)
+  total        Decimal
+  pointsEarned Int         @default(0)
+  pointsUsed   Int         @default(0)
+  status       OrderStatus @default(PENDING)
+  notes        String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  user  User?       @relation(fields: [userId], references: [id])
+  items OrderItem[]
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String
+  quantity  Int
+  price     Decimal
+  notes     String?
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY
+  DELIVERED
+  COMPLETED
+  CANCELLED
+}
+
+// ==================== CARRITO ====================
+
+model Cart {
+  id        String   @id @default(cuid())
+  userId    String?
+  sessionId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CartItem[]
+
+  @@index([sessionId])
+}
+
+model CartItem {
+  id        String   @id @default(cuid())
+  cartId    String
+  productId String
+  quantity  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@unique([cartId, productId])
+}
+
+// ==================== RESERVAS ====================
+
+model Reservation {
+  id        String             @id @default(cuid())
+  userId    String?
+  name      String
+  email     String
+  phone     String
+  date      DateTime
+  time      String
+  guests    Int
+  locationId String
+  tableId   String?
+  purpose   ReservationPurpose @default(REGULAR)
+  notes     String?
+  status    ReservationStatus  @default(PENDING)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  user     User?    @relation(fields: [userId], references: [id])
+  location Location @relation(fields: [locationId], references: [id])
+  table    Table?   @relation(fields: [tableId], references: [id])
+}
+
+enum ReservationPurpose {
+  REGULAR
+  BIRTHDAY
+  BUSINESS
+  OTHER
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+// ==================== POS (PUNTO DE VENTA) ====================
+
+model POSOrder {
+  id            String           @id @default(cuid())
+  orderNumber   Int              @unique
+  staffId       String
+  locationId    String
+  tableId       String?
+  subtotal      Decimal
+  tax           Decimal
+  tip           Decimal          @default(0)
+  total         Decimal
+  paymentMethod PaymentMethod    @default(CASH)
+  status        POSOrderStatus   @default(PENDING)
+  createdAt     DateTime         @default(now())
+  paidAt        DateTime?
+
+  staff    Staff          @relation(fields: [staffId], references: [id])
+  location Location       @relation(fields: [locationId], references: [id])
+  table    Table?         @relation(fields: [tableId], references: [id])
+  items    POSOrderItem[]
+  kdsOrder KDSOrder?
+}
+
+model POSOrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String
+  quantity  Int
+  price     Decimal
+  notes     String?
+
+  order   POSOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product  @relation(fields: [productId], references: [id])
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  TRANSFER
+}
+
+enum POSOrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+// ==================== KDS (KITCHEN DISPLAY SYSTEM) ====================
+
+model KDSOrder {
+  id            String         @id @default(cuid())
+  orderNumber   Int
+  posOrderId    String?        @unique
+  staffId       String?
+  locationId    String
+  tableNumber   String?
+  status        KDSOrderStatus @default(NEW)
+  estimatedTime Int            @default(15) // minutes
+  createdAt     DateTime       @default(now())
+  startedAt     DateTime?
+  readyAt       DateTime?
+  deliveredAt   DateTime?
+
+  posOrder POSOrder?      @relation(fields: [posOrderId], references: [id])
+  staff    Staff?         @relation(fields: [staffId], references: [id])
+  location Location       @relation(fields: [locationId], references: [id])
+  items    KDSOrderItem[]
+}
+
+model KDSOrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String?
+  name      String
+  quantity  Int
+  notes     String?
+
+  order   KDSOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id])
+}
+
+enum KDSOrderStatus {
+  NEW
+  PREPARING
+  READY
+  DELIVERED
+}
+
+// ==================== TRANSACCIONES (CAJA) ====================
+
+model Transaction {
+  id          String            @id @default(cuid())
+  type        TransactionType
+  description String
+  amount      Decimal
+  method      PaymentMethod
+  locationId  String
+  tableNumber String?
+  waiter      String?
+  staffId     String?
+  createdAt   DateTime          @default(now())
+
+  location Location @relation(fields: [locationId], references: [id])
+}
+
+enum TransactionType {
+  SALE
+  EXPENSE
+  TIP
+}
